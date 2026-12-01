@@ -1,0 +1,111 @@
+name: 补交 v1.0.23 Apple Silicon 安装包
+
+on:
+  push:
+    branches:
+      - codex/v1.0.23-arm64-release
+    paths:
+      - .github/workflows/release-arm64-recovery.yml
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: v1.0.23
+  RELEASE_COMMIT: 2874853a0d432082cc8bc2c794ab4105b7aa04fd
+  ORIGINAL_RUN_ID: "46618584093"
+
+jobs:
+  arm64:
+    name: 在 Intel 运行器交叉构建 macOS arm64
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '${{ env.RELEASE_TAG }}'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.19.0"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          targets: aarch64-apple-darwin
+      - name: 校验发布标签并安装依赖
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
+          test "v$(node -p "require('./package.json').version")" = "$RELEASE_TAG"
+          npm run ci:install
+      - name: 构建 arm64 更新包
+        env:
+          COCKPIT_ANTIGRAVITY_CLIENT_ID: ${{ secrets.COCKPIT_ANTIGRAVITY_CLIENT_ID }}
+          COCKPIT_ANTIGRAVITY_CLIENT_SECRET: ${{ secrets.COCKPIT_ANTIGRAVITY_CLIENT_SECRET }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run tauri:build:mac:aarch64:updater
+      - name: 验证架构并整理产物
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          bundle="src-tauri/target/aarch64-apple-darwin/release/bundle/macos"
+          app="$bundle/CodexWidget.app"
+          test "$(lipo -archs "$app/Contents/MacOS/CodexWidget")" = arm64
+          update="$bundle/CodexWidget.app.tar.gz"
+          test -s "$update"
+          test -s "$update.sig"
+          mkdir -p dist-release
+          name="codex-widget_${version}_macos_aarch64"
+          staging=$(mktemp -d)
+          cp -R "$app" "$staging/CodexWidget.app"
+          ln -s /Applications "$staging/Applications"
+          hdiutil create -volname CodexWidget -srcfolder "$staging" -ov -format UDZO "dist-release/$name.dmg"
+          cp "$update" "dist-release/$name.app.tar.gz"
+          cp "$update.sig" "dist-release/$name.app.tar.gz.sig"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-aarch64
+          path: dist-release/*
+          if-no-files-found: error
+
+  publish:
+    name: 发布 v1.0.23
+    needs: arm64
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '${{ env.RELEASE_TAG }}'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20.19.0"
+      - name: 下载已通过的 Windows 和 Intel 产物
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '${{ env.ORIGINAL_RUN_ID }}'
+          pattern: release-*
+          merge-multiple: true
+          path: dist-release
+      - name: 下载 arm64 产物
+        uses: actions/download-artifact@v4
+        with:
+          name: release-macos-aarch64
+          path: dist-release
+      - name: 生成更新清单并发布
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
+          node scripts/create-latest-json.mjs --release-dir dist-release --require-all
+          gh release create "$RELEASE_TAG" dist-release/* --verify-tag \
+            --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TAG" --notes-file "docs/releases/$RELEASE_TAG.md"
