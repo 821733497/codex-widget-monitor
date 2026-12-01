@@ -770,6 +770,10 @@ details[open] > summary::after {
   margin: 0;
 }
 
+.antigravity-account .summary-meta {
+  overflow-wrap: anywhere;
+}
+
 .empty-sites {
   margin-top: 12px;
   padding: 16px;
@@ -902,13 +906,13 @@ footer {
   clip-path: inset(0 round 20px);
   background: linear-gradient(
     180deg,
-    rgba(28, 32, 40, calc(var(--glass-tint-alpha-1, 0.44) * 0.85)) 0%,
-    rgba(18, 21, 28, calc(var(--glass-tint-alpha-2, 0.5) * 0.92)) 100%
+    rgba(20, 23, 30, calc(0.54 + var(--glass-tint-alpha-1, 0.44) * 0.42)) 0%,
+    rgba(14, 16, 22, calc(0.60 + var(--glass-tint-alpha-2, 0.5) * 0.36)) 100%
   );
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 :root[data-platform="macos"] .settings::before {

@@ -1,3 +1,4 @@
+pub(crate) mod antigravity;
 mod command;
 mod normalize;
 mod service;

@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use objc2_app_kit::NSCellImagePosition;
+use objc2_app_kit::{NSCellImagePosition, NSWindow};
 use objc2_foundation::MainThreadMarker;
 use tauri::{
     tray::MouseButtonState,
@@ -13,7 +13,7 @@ use tauri::{
 };
 
 const POPUP_LABEL: &str = "taskbar-popup";
-const POPUP_WIDTH: f64 = 400.0;
+const POPUP_WIDTH: f64 = 360.0;
 const POPUP_HEIGHT: f64 = 360.0;
 const MAX_POPUP_HEIGHT: f64 = 900.0;
 const POPUP_GAP: f64 = 6.0;
@@ -21,6 +21,8 @@ const EDGE_MARGIN: f64 = 8.0;
 const REOPEN_SUPPRESSION: Duration = Duration::from_millis(350);
 const MAIN_CORNER_RADIUS: f64 = 20.0;
 const POPUP_CORNER_RADIUS: f64 = 16.0;
+// Tag used by window-vibrancy 0.6 for its NSVisualEffectView.
+const VIBRANCY_VIEW_TAG: isize = 91376254;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct LogicalRect {
@@ -199,6 +201,33 @@ fn hide_popup_window(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn clip_window_corners(window: &WebviewWindow, radius: f64) {
+    let handle = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(raw) = handle.ns_window() else {
+            return;
+        };
+        // Tauri owns the NSWindow and the handle stays alive on the main thread.
+        let native = unsafe { &*raw.cast::<NSWindow>() };
+        if let Some(content_view) = native.contentView() {
+            for view in [
+                Some(content_view.clone()),
+                content_view.viewWithTag(VIBRANCY_VIEW_TAG),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                view.setWantsLayer(true);
+                if let Some(layer) = view.layer() {
+                    layer.setCornerRadius(radius);
+                    layer.setMasksToBounds(true);
+                }
+            }
+        }
+        native.invalidateShadow();
+    });
+}
+
 pub(crate) fn configure_main_window(window: &WebviewWindow) {
     let _ = window.set_effects(
         EffectsBuilder::new()
@@ -208,6 +237,7 @@ pub(crate) fn configure_main_window(window: &WebviewWindow) {
             .build(),
     );
     let _ = window.set_shadow(true);
+    clip_window_corners(window, MAIN_CORNER_RADIUS);
 }
 
 pub(crate) fn setup(app: &AppHandle) -> Result<(), String> {
@@ -233,12 +263,13 @@ pub(crate) fn setup(app: &AppHandle) -> Result<(), String> {
     .map_err(error)?;
     let _ = popup.set_effects(
         EffectsBuilder::new()
-            .effect(Effect::Popover)
+            .effect(Effect::HudWindow)
             .state(EffectState::Active)
             .radius(POPUP_CORNER_RADIUS)
             .build(),
     );
     let _ = popup.set_shadow(true);
+    clip_window_corners(&popup, POPUP_CORNER_RADIUS);
     let _ = popup.set_visible_on_all_workspaces(true);
     Ok(())
 }
@@ -373,6 +404,7 @@ pub(crate) async fn taskbar_popup(
     popup
         .set_position(Position::Logical(LogicalPosition::new(x, y)))
         .map_err(error)?;
+    clip_window_corners(&popup, POPUP_CORNER_RADIUS);
     if !was_open || !popup.is_visible().map_err(error)? {
         popup.show().map_err(error)?;
         popup.set_focus().map_err(error)?;

@@ -32,6 +32,8 @@ pub enum ActiveTarget {
     Official,
     #[serde(rename_all = "camelCase")]
     SiteKey { site_id: String, key_id: String },
+    #[serde(rename_all = "camelCase")]
+    Antigravity { account_id: String },
 }
 
 fn default_glass_opacity() -> u32 {

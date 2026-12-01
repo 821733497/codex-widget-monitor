@@ -1,6 +1,6 @@
 [package]
 name = "codex-taskbar-quota"
-version = "1.0.22"
+version = "1.0.23"
 description = "Codex 任务栏额度组件"
 authors = ["fengshi"]
 edition = "2021"
@@ -19,13 +19,12 @@ anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "socks", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["form", "json", "rustls-no-provider", "socks", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-updater = "=2.10.1"
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
 
-[dev-dependencies]
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
@@ -56,5 +55,8 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSStatusBarButton",
   "NSStatusItem",
   "NSView",
+  "NSWindow",
+  "objc2-quartz-core",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSThread"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["CALayer", "objc2-core-foundation"] }

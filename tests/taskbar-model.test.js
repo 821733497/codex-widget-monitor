@@ -77,7 +77,83 @@ describe("buildTaskbarView", () => {
 
     expect(view.site).toBe("Relay");
     expect(view.metrics[0].value).toBe("$1.25");
-    expect(view.sources[0].metrics[0].value).toBe("99%");
+    expect(view.sources.find((source) => source.kind === "official").metrics[0].value).toBe("99%");
+  });
+
+  it("orders popup categories as relays, Antigravity, then official Codex", () => {
+    const official = { type: "official" };
+    const view = buildTaskbarView({ settings: { activeTarget: official } }, [
+      { target: official, label: "官方 Codex CLI", active: true },
+      { target: { type: "antigravity", accountId: "a" }, label: "个人" },
+      { target: { type: "siteKey", siteId: "s1", keyId: "k1" }, label: "主 Key", group: "站点 A" },
+      { target: { type: "siteKey", siteId: "s1", keyId: "k2" }, label: "备用 Key", group: "站点 A" },
+      { target: { type: "siteKey", siteId: "s2", keyId: "k1" }, label: "团队 Key", group: "站点 B" },
+    ]);
+
+    expect([...new Set(view.sources.map(({ categoryLabel }) => categoryLabel))])
+      .toEqual(["站点 A", "站点 B", "Antigravity", "Codex"]);
+    expect(view.sources.map(({ label }) => label))
+      .toEqual(["主 Key", "备用 Key", "团队 Key", "个人", "官方 Codex CLI"]);
+    expect(view.sources.find(({ active }) => active)?.target).toEqual(official);
+  });
+
+  it("keeps the two Codex reset times and summarizes the tighter window", () => {
+    const target = { type: "official" };
+    const firstReset = "2026-12-01T20:00:00Z";
+    const nextReset = "2026-12-07T20:00:00Z";
+    const { sources: [source] } = buildTaskbarView({
+      settings: { activeTarget: target },
+      quota: {
+        primary: { remainingPercent: 82, resetsAt: firstReset },
+        secondary: { remainingPercent: 0, resetsAt: nextReset },
+      },
+    }, [{ target }]);
+    expect(source.category).toBe("codex");
+    expect(source.categoryLabel).toBe("Codex");
+    expect(source.bars.map(({ percent, resetAt }) => [percent, resetAt])).toEqual([
+      [82, firstReset], [0, nextReset],
+    ]);
+    expect(source.compact).toMatchObject({ headroomPercent: 0, summary: "5h 82% · 周 0%", warning: true });
+  });
+
+  it("shows Antigravity emails in the popup and the selected account note in the menu bar", () => {
+    const target = { type: "antigravity", accountId: "personal" };
+    const other = { type: "antigravity", accountId: "work" };
+    const reset = "2026-12-01T20:00:00Z";
+    const view = buildTaskbarView({
+      settings: { activeTarget: target },
+      sourceQuotas: {
+        "antigravity:personal": { quota: { primary: { remainingPercent: 72, resetsAt: reset } } },
+        "antigravity:work": { quota: { secondary: { remainingPercent: 0 } } },
+      },
+    }, [
+      { target, label: "个人", email: "personal@example.com", active: true },
+      { target: other, label: "工作", email: "work@example.com" },
+    ]);
+
+    expect(view.account).toBe("个人");
+    expect(view.sources.map(({ label }) => label)).toEqual(["personal@example.com", "work@example.com"]);
+    expect(view.sources.map(({ categoryLabel }) => categoryLabel)).toEqual(["Antigravity", "Antigravity"]);
+    expect(view.sources[0].bars[0]).toMatchObject({ label: "Gemini 5h 剩余", value: "72%", resetAt: reset });
+    expect(view.sources[0].bars[1].value).toBe("--");
+    expect(view.sources[1].compact).toMatchObject({ summary: "5h -- · 周 0%", warning: true });
+    expect(formatMenubarTitle(view)).toBe("个人 · 5h 72%");
+  });
+
+  it("shows a progress bar only for relays with a cycle limit", () => {
+    const target = { type: "siteKey", siteId: "relay", keyId: "main" };
+    const sourceFor = (credits, secondary) => buildTaskbarView({
+      settings: { activeTarget: target },
+      quota: { credits, secondary },
+    }, [{ target, group: "Relay" }]).sources[0];
+    const cycle = sourceFor({ limit: 125, remaining: 119.08, todayCost: 0 }, { remainingPercent: 95 });
+    expect(cycle.category).toBe("site:relay");
+    expect(cycle.categoryLabel).toBe("Relay");
+    expect(cycle.bars[0]).toMatchObject({ percent: 95, value: "$119.08" });
+    expect(cycle.compact).toMatchObject({ headroomPercent: 95, rightText: "$119.08" });
+    const wallet = sourceFor({ isUnrestricted: true, balance: 12.5, todayCost: 1.25 });
+    expect(wallet.bars[0]).toMatchObject({ percent: null, value: "$12.50" });
+    expect(wallet.compact).toMatchObject({ headroomPercent: null, rightText: "$12.50" });
   });
 
   it("includes glassOpacity from settings or defaults to 50", () => {

@@ -64,6 +64,28 @@
                 </button>
               </div>
             </section>
+            <section aria-labelledby="antigravityTitle">
+              <div class="section-title">
+                <h2 id="antigravityTitle">Antigravity 账号</h2>
+                <button id="addAntigravity" class="ogui-button ogui-control--small" type="button" aria-controls="antigravityForm" aria-expanded="false">添加账号</button>
+              </div>
+              <form id="antigravityForm" hidden>
+                <label class="ogui-field">
+                  <span>备注</span>
+                  <input name="note" maxlength="80" required />
+                </label>
+                <label class="ogui-field">
+                  <span>refresh_token</span>
+                  <input name="refreshToken" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 Cockpit Tools 的 Antigravity refresh_token" required />
+                </label>
+                <div class="actions">
+                  <button class="ogui-button ogui-control--small" type="button" data-cancel>取消</button>
+                  <button class="ogui-button ogui-control--small" type="submit">验证并添加</button>
+                </div>
+              </form>
+              <p id="antigravityStatus" role="status" hidden></p>
+              <div id="antigravityAccounts"></div>
+            </section>
             <section aria-labelledby="sitesTitle">
               <div class="section-title">
                 <div>

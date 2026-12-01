@@ -65,6 +65,8 @@ jobs:
 
       - name: 构建 Windows 安装包
         env:
+          COCKPIT_ANTIGRAVITY_CLIENT_ID: ${{ secrets.COCKPIT_ANTIGRAVITY_CLIENT_ID }}
+          COCKPIT_ANTIGRAVITY_CLIENT_SECRET: ${{ secrets.COCKPIT_ANTIGRAVITY_CLIENT_SECRET }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri:build:nsis:updater
@@ -164,6 +166,8 @@ jobs:
 
       - name: 构建 macOS 安装包
         env:
+          COCKPIT_ANTIGRAVITY_CLIENT_ID: ${{ secrets.COCKPIT_ANTIGRAVITY_CLIENT_ID }}
+          COCKPIT_ANTIGRAVITY_CLIENT_SECRET: ${{ secrets.COCKPIT_ANTIGRAVITY_CLIENT_SECRET }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run ${{ matrix.npm_script }}

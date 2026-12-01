@@ -23,8 +23,9 @@ mod taskbar;
 mod taskbar;
 
 use commands::{
-    get_quota, get_quota_for_target, get_settings, quit_app, restart_app, save_settings,
-    set_menubar_title, show_main_window, test_sub2api_connection,
+    add_antigravity_account, get_quota, get_quota_for_target, get_settings,
+    list_antigravity_accounts, quit_app, remove_antigravity_account, restart_app, save_settings,
+    set_menubar_title, show_main_window, test_sub2api_connection, update_antigravity_account,
 };
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
@@ -194,6 +195,10 @@ pub fn run() {
             get_quota_for_target,
             get_settings,
             save_settings,
+            list_antigravity_accounts,
+            add_antigravity_account,
+            update_antigravity_account,
+            remove_antigravity_account,
             show_main_window,
             quit_app,
             restart_app,

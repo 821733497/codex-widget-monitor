@@ -20,6 +20,7 @@ let popupQueue = Promise.resolve();
 let localError = "";
 let blurTimer = null;
 let lastPopupSize = null;
+let activeCategory = "all";
 
 function resolveMetricValue(metric) {
   return metric?.resetAt
@@ -27,12 +28,17 @@ function resolveMetricValue(metric) {
     : metric?.value;
 }
 
+function resetText(resetAt, suffix = "") {
+  const countdown = formatResetCountdown(resetAt, view?.locale);
+  return countdown === "--" ? "" : `${countdown}${suffix}`;
+}
+
 function updateLiveCountdowns() {
   if (!view) return;
   document.querySelectorAll("[data-reset-at]").forEach((el) => {
     const resetAt = el.dataset.resetAt;
     if (!resetAt) return;
-    const next = formatResetCountdown(resetAt, view.locale);
+    const next = resetText(resetAt, el.dataset.resetSuffix);
     if (el.textContent !== next) {
       el.textContent = next;
     }
@@ -67,6 +73,7 @@ async function nextFrame() {
 
 function resetClosedPopupState() {
   popupKind = null;
+  activeCategory = "all";
   lastPopupSize = null;
   popup.hidden = true;
   popup.style.visibility = "";
@@ -74,10 +81,11 @@ function resetClosedPopupState() {
 }
 
 function measurePopupBounds() {
-  const width = 400;
+  const width = 360;
   popup.classList.add("measuring");
   const bodyEl = popup.querySelector(".popup-body");
   const actionsEl = popup.querySelector(".popup-actions");
+  const switcherEl = popup.querySelector(".switcher-bar");
   const cs = getComputedStyle(popup);
   const chromeY =
     (parseFloat(cs.paddingTop) || 0) +
@@ -87,6 +95,7 @@ function measurePopupBounds() {
   const partsSum =
     (bodyEl ? Math.max(bodyEl.scrollHeight, bodyEl.offsetHeight) : 0) +
     (actionsEl ? actionsEl.offsetHeight : 0) +
+    (switcherEl ? switcherEl.offsetHeight : 0) +
     chromeY;
   const contentHeight = Math.max(popup.offsetHeight, partsSum);
   popup.classList.remove("measuring");
@@ -131,78 +140,108 @@ function button(label, onClick) {
   return result;
 }
 
-function buildSourceItem(source) {
-  const item = document.createElement("button");
-  item.type = "button";
-  item.className = "popup-source-item";
-  item.setAttribute("role", "menuitemradio");
-  item.setAttribute("aria-checked", String(source.active));
-  if (source.error) item.title = source.error;
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
 
-  const header = document.createElement("div");
-  header.className = "source-header";
+function progressBar(percent) {
+  const track = element("span", "usage-bar-track");
+  track.setAttribute("aria-hidden", "true");
+  const fill = element("span", "usage-bar-fill");
+  fill.dataset.tone = percent <= 15 ? "low" : percent <= 40 ? "mid" : "ok";
+  fill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  track.append(fill);
+  return track;
+}
 
-  const titleWrap = document.createElement("div");
-  titleWrap.className = "source-title-wrap";
-  const label = document.createElement("span");
-  label.className = "item-label";
-  label.textContent = source.label;
-  titleWrap.append(label);
-
-  if (source.plan) {
-    const plan = document.createElement("span");
-    plan.className = "source-plan";
-    plan.textContent = source.plan;
-    titleWrap.append(plan);
-  }
-
-  const statusWrap = document.createElement("div");
-  statusWrap.className = "source-status-wrap";
-  if (source.status) {
-    const badge = document.createElement("span");
-    badge.className = "source-badge";
-    if (source.error) badge.dataset.error = "true";
-    badge.textContent = source.status;
-    statusWrap.append(badge);
-  }
-  if (source.active) {
-    const check = document.createElement("span");
-    check.className = "item-check";
-    check.textContent = "✓";
-    statusWrap.append(check);
-  }
-
-  header.append(titleWrap, statusWrap);
-  item.append(header);
-
-  if (Array.isArray(source.metrics) && source.metrics.length > 0) {
-    const metricsGrid = document.createElement("div");
-    metricsGrid.className = "source-metrics";
-    source.metrics.forEach((metric) => {
-      const cell = document.createElement("div");
-      cell.className = "source-metric";
-      if (metric.warning) cell.dataset.warning = "true";
-
-      const mLabel = document.createElement("span");
-      mLabel.className = "source-metric-label";
-      mLabel.textContent = metric.label;
-
-      const mValue = document.createElement("span");
-      mValue.className = "source-metric-value";
-      const displayValue = resolveMetricValue(metric);
-      mValue.textContent = displayValue;
-      if (metric.resetAt) mValue.dataset.resetAt = metric.resetAt;
-
-      cell.append(mLabel, mValue);
-      metricsGrid.append(cell);
+function buildSwitcher(categories, en) {
+  const nav = element("div", "switcher-bar");
+  nav.setAttribute("role", "group");
+  nav.setAttribute("aria-label", en ? "Filter sources" : "筛选来源");
+  const filters = [["all", en ? "All" : "全部"], ...categories];
+  for (const [id, label] of filters) {
+    const pill = button(label, () => {
+      if (activeCategory === id) return;
+      activeCategory = id;
+      renderPopup({ resetScroll: true });
+      void enqueuePopup(syncPopupSize).catch(showError);
     });
-    item.append(metricsGrid);
+    pill.className = "switcher-pill";
+    pill.dataset.popupFocus = `category:${id}`;
+    pill.title = label;
+    pill.setAttribute("aria-pressed", String(activeCategory === id));
+    nav.append(pill);
+  }
+  return nav;
+}
+
+function formatRelativeUpdated(isoString, en) {
+  const timestamp = Date.parse(isoString);
+  if (!Number.isFinite(timestamp)) return "";
+  const mins = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
+  if (mins === 0) return en ? "Just updated" : "刚刚更新";
+  if (mins < 60) return en ? `${mins}m ago` : `${mins} 分钟前`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return en ? `${hours}h ago` : `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  return en ? `${days}d ago` : `${days} 天前`;
+}
+
+function buildSourceMetric(bar, isRelay, en) {
+  const metric = element("span", "source-metric");
+  const reading = element("span", "source-metric-reading");
+  const value = element("strong", "source-metric-value", bar.value);
+  if (bar.warning) value.dataset.warning = "true";
+  const label = isRelay && bar.percent !== null
+    ? `${bar.label} ${bar.percent}%`
+    : bar.label;
+  reading.append(element("span", "source-metric-label", label), value);
+  metric.append(reading);
+  if (bar.percent !== null) metric.append(progressBar(bar.percent));
+  const footer = element("span", "source-metric-footer");
+  if (bar.subtext) footer.append(element("span", "", bar.subtext));
+  if (bar.resetAt) {
+    const suffix = en ? " until reset" : " 后重置";
+    const reset = element("span", "", resetText(bar.resetAt, suffix));
+    reset.dataset.resetAt = bar.resetAt;
+    reset.dataset.resetSuffix = suffix;
+    footer.append(reset);
+  } else if (bar.percent === 100) {
+    footer.append(element("span", "", en ? "Full" : "已满额"));
+  }
+  if (footer.childElementCount) metric.append(footer);
+  return metric;
+}
+
+function buildSourceRow(source, en) {
+  const row = button("", () => action("source", source.target));
+  row.className = "source-row";
+  row.dataset.sourceType = source.kind;
+  row.dataset.popupFocus = `source:${JSON.stringify(source.target)}`;
+  row.setAttribute("aria-pressed", String(source.active));
+  row.title = source.error || `${source.label} · ${source.compact.summary}`;
+  const header = element("span", "source-header");
+  const identity = element("span", "source-identity");
+  identity.append(element("span", "source-name", source.label));
+  if (source.plan) identity.append(element("span", "source-plan", source.plan));
+  header.append(identity);
+  const status = source.status || (source.active ? formatRelativeUpdated(source.fetchedAt, en) : "");
+  if (status) header.append(element("span", "source-status", status));
+  row.append(header);
+
+  const hasData = source.bars.some((bar) => bar.percent !== null || bar.value !== "--");
+  if (source.error && !hasData) {
+    row.append(element("span", "popup-error", source.error));
+    return row;
   }
 
-  item.addEventListener("click", () => {
-    void enqueuePopup(closePopup).then(() => action("source", source.target));
-  });
-  return item;
+  const metrics = element("span", "source-metrics");
+  metrics.append(...source.bars.map((bar) => buildSourceMetric(bar, source.kind === "siteKey", en)));
+  row.append(metrics);
+  return row;
 }
 
 function createSvgIcon(paths, viewBox = "0 0 16 16", strokeWidth = "1.5") {
@@ -262,27 +301,26 @@ function quitIcon() {
   ]);
 }
 
-function renderPopup() {
+function renderPopup({ resetScroll = false } = {}) {
   popup.dataset.kind = popupKind || "";
   const en = view?.locale === "en";
 
   const body = document.createElement("div");
   body.className = "popup-body";
 
-  const list = document.createElement("div");
-  list.className = "source-list";
-  let group = null;
-  view?.sources?.forEach((source) => {
-    if (source.group && source.group !== group) {
-      group = source.group;
-      const title = document.createElement("div");
-      title.className = "group-title";
-      title.textContent = group;
-      list.append(title);
+  const sources = view?.sources || [];
+  const categories = new Map(sources.map(({ category, categoryLabel }) => [category, categoryLabel]));
+  if (categories.size < 2 || !categories.has(activeCategory)) activeCategory = "all";
+  for (const [category, label] of categories) {
+    if (activeCategory !== "all" && activeCategory !== category) continue;
+    const section = element("section", "source-section");
+    if (activeCategory === "all") {
+      section.append(element("h2", "source-heading", label));
     }
-    list.append(buildSourceItem(source));
-  });
-  body.append(list);
+    const rows = sources.filter((source) => source.category === category);
+    section.append(...rows.map((source) => buildSourceRow(source, en)));
+    body.append(section);
+  }
 
   if (localError) {
     const error = document.createElement("div");
@@ -294,33 +332,27 @@ function renderPopup() {
   const actions = document.createElement("div");
   actions.className = "popup-actions";
   if (isMacOS) {
-    const settingsBtn = document.createElement("button");
-    settingsBtn.type = "button";
-    settingsBtn.className = "mac-footer-settings";
-    const settingsLabel = document.createElement("span");
-    settingsLabel.textContent = en ? "Settings" : "设置";
-    settingsBtn.append(gearIcon(), settingsLabel);
-    settingsBtn.addEventListener("click", () => {
-      void enqueuePopup(closePopup).then(() => action("settings"));
+    const leftGroup = element("div", "mac-footer-left");
+    const settingsBtn = button("", async () => {
+      await enqueuePopup(closePopup);
+      await action("settings");
     });
+    settingsBtn.className = "mac-footer-btn";
+    settingsBtn.append(gearIcon(), element("span", "", en ? "Settings" : "设置"));
 
-    const tools = document.createElement("div");
-    tools.className = "mac-footer-tools";
-
-    const refreshBtn = document.createElement("button");
-    refreshBtn.type = "button";
-    refreshBtn.className = "mac-footer-icon-btn mac-refresh-btn";
+    const refreshBtn = button("", () => action("refresh"));
+    const refreshLabel = en ? "Refresh" : "刷新";
+    refreshBtn.className = "mac-footer-btn mac-refresh-btn";
     refreshBtn.disabled = Boolean(view?.loading);
-    refreshBtn.setAttribute("aria-label", en ? "Refresh" : "刷新");
-    refreshBtn.title = en ? "Refresh" : "刷新";
-    refreshBtn.append(refreshIcon());
-    refreshBtn.addEventListener("click", () => {
-      void action("refresh");
-    });
+    refreshBtn.setAttribute("aria-label", refreshLabel);
+    refreshBtn.title = refreshLabel;
+    refreshBtn.dataset.popupFocus = "action:refresh";
+    refreshBtn.append(refreshIcon(), element("span", "", refreshLabel));
+    leftGroup.append(settingsBtn, refreshBtn);
 
     const quitBtn = document.createElement("button");
     quitBtn.type = "button";
-    quitBtn.className = "mac-footer-icon-btn mac-quit-btn";
+    quitBtn.className = "mac-icon-btn mac-quit-btn";
     quitBtn.setAttribute("aria-label", en ? "Quit" : "退出");
     quitBtn.title = en ? "Quit CodexWidget" : "退出 CodexWidget";
     quitBtn.append(quitIcon());
@@ -328,8 +360,7 @@ function renderPopup() {
       void enqueuePopup(closePopup).then(() => action("quit"));
     });
 
-    tools.append(refreshBtn, quitBtn);
-    actions.append(settingsBtn, tools);
+    actions.append(leftGroup, quitBtn);
   } else {
     const actionItems = [
       [en ? "Settings" : "设置", "settings"],
@@ -344,7 +375,18 @@ function renderPopup() {
       actions.append(btn);
     });
   }
-  popupContent.replaceChildren(body, actions);
+  const focusedKey = document.activeElement?.dataset.popupFocus;
+  const scrollTop = resetScroll ? 0 : (popupContent.querySelector(".popup-body")?.scrollTop ?? 0);
+  const switcherScroll = popupContent.querySelector(".switcher-bar")?.scrollLeft ?? 0;
+  const switcher = categories.size > 1 ? buildSwitcher(categories, en) : null;
+  popupContent.replaceChildren(...(switcher ? [switcher] : []), body, actions);
+  if (switcher) switcher.scrollLeft = switcherScroll;
+  body.scrollTop = scrollTop;
+  if (focusedKey) {
+    const controls = popupContent.querySelectorAll("[data-popup-focus]");
+    const focused = Array.from(controls).find((control) => control.dataset.popupFocus === focusedKey);
+    (focused || popup).focus({ preventScroll: true });
+  }
 }
 
 async function togglePopup() {
