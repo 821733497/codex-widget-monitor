@@ -1,6 +1,40 @@
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const money = (value, unit = "USD") => finite(value) ? `${unit === "USD" ? "$" : unit === "CNY" ? "¥" : `${unit} `}${value.toFixed(2)}` : "--";
 const popupSourceOrder = { siteKey: 0, antigravity: 1, official: 2 };
+export function maskAccountText(text) {
+  const value = String(text ?? "").trim();
+  if (!value) return "";
+  const maskSegment = (segment) => {
+    const chars = Array.from(segment);
+    if (chars.length <= 1) return "*";
+    if (chars.length === 2) return `${chars[0]}***`;
+    if (chars.length === 3) return `${chars[0]}***${chars[2]}`;
+    return `${chars.slice(0, 2).join("")}***${chars[chars.length - 1]}`;
+  };
+  const maskHost = (host) => {
+    const chars = Array.from(host);
+    if (chars.length <= 1) return "*";
+    if (chars.length === 2) return `${chars[0]}***`;
+    return `${chars[0]}***${chars[chars.length - 1]}`;
+  };
+  const at = value.indexOf("@");
+  if (at > 0 && at < value.length - 1 && !/\s/.test(value)) {
+    const local = value.slice(0, at);
+    const domain = value.slice(at + 1);
+    const dot = domain.lastIndexOf(".");
+    if (dot > 0 && dot < domain.length - 1) {
+      return `${maskSegment(local)}@${maskHost(domain.slice(0, dot))}${domain.slice(dot)}`;
+    }
+    return `${maskSegment(local)}@${maskSegment(domain)}`;
+  }
+  const chars = Array.from(value);
+  if (chars.length === 1) return "*";
+  if (chars.length === 2) return `${chars[0]}*`;
+  if (chars.length === 3) return `${chars[0]}*${chars[2]}`;
+  if (chars.length <= 5) return `${chars[0]}***${chars[chars.length - 1]}`;
+  return `${chars.slice(0, 2).join("")}***${chars[chars.length - 1]}`;
+}
+
 export function targetKey(target) {
   if (target?.type === "siteKey") return `${target.siteId}:${target.keyId}`;
   if (target?.type === "antigravity") return `antigravity:${target.accountId}`;
@@ -66,10 +100,17 @@ function barsFor(target, quota, en) {
   const percent = !wallet && finite(quota?.secondary?.remainingPercent)
     ? quota.secondary.remainingPercent
     : null;
+  const remainingText = money(wallet ? credit?.balance ?? credit?.remaining : credit?.remaining, credit?.currency);
+  const totalText = !wallet && finite(credit?.limit) && credit.limit > 0
+    ? money(credit.limit, credit?.currency)
+    : "";
+  const value = totalText && remainingText !== "--" ? `${remainingText} / ${totalText}` : remainingText;
   const today = `${en ? "Today" : "今日消耗"} ${money(credit?.todayCost, credit?.currency)}`;
   return [{
     label: wallet ? (en ? "Balance" : "当前余额") : (en ? "Cycle left" : "周期剩余"),
-    value: money(wallet ? credit?.balance ?? credit?.remaining : credit?.remaining, credit?.currency),
+    value,
+    primaryValue: remainingText,
+    total: totalText,
     percent,
     resetAt: wallet ? "" : quota?.resetsAt || quota?.secondary?.resetsAt || "",
     subtext: wallet && credit ? `${today} · ${en ? "Usage" : "按量计费"}` : today,
@@ -114,6 +155,7 @@ export function buildTaskbarView(state, sources = []) {
   const isAntigravity = active.type === "antigravity";
   const activeSource = sources.find(({ target }) => sameTarget(target, active));
   const en = settings.locale === "en";
+  const hideAccount = settings.hideAccount === true;
   const cacheFor = (target) => state.sourceQuotas?.[targetKey(target)] || {};
   const activeCache = cacheFor(active);
   const activeQuota =
@@ -130,10 +172,12 @@ export function buildTaskbarView(state, sources = []) {
     const quota = sameTarget(source.target, active) ? activeQuota : cached.quota;
     const kind = source.target.type;
     const bars = barsFor(source.target, quota, en);
+    const rawLabel = kind === "antigravity" && email ? email : source.label;
+    const label = hideAccount && kind !== "official" ? maskAccountText(rawLabel) : rawLabel;
     return {
       ...source,
       kind,
-      label: kind === "antigravity" && email ? email : source.label,
+      label,
       category: source.category ?? (kind === "siteKey" ? `site:${source.target.siteId}` : kind === "official" ? "codex" : kind),
       categoryLabel: source.categoryLabel || (kind === "official" ? "Codex" : kind === "antigravity" ? "Antigravity" : source.group || (en ? "Relay" : "中转站")),
       plan: kind === "official" ? quota?.planType : "",
@@ -145,12 +189,14 @@ export function buildTaskbarView(state, sources = []) {
       metrics: metricsFor(source.target, quota, en),
     };
   });
+  const rawAccount = active.type === "official" ? activeQuota?.planType || "Codex" : isAntigravity ? activeSource?.label || "Antigravity" : key?.name || "Key";
   return {
     enabled: settings.taskbarEnabled === true,
+    hideAccount,
     locale: en ? "en" : "zh",
     sourceType: active.type,
     site: active.type === "official" ? (en ? "Official" : "官方") : isAntigravity ? "Antigravity" : site?.name || "中转站",
-    account: active.type === "official" ? activeQuota?.planType || "Codex" : isAntigravity ? activeSource?.label || "Antigravity" : key?.name || "Key",
+    account: hideAccount && active.type !== "official" ? maskAccountText(rawAccount) : rawAccount,
     status: activeError ? (activeQuota ? "缓存" : "读取失败") : activeLoading ? "读取中" : "",
     error: activeError || "",
     loading: activeLoading,

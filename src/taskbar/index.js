@@ -35,10 +35,19 @@ function resetText(resetAt, suffix = "") {
 
 function updateLiveCountdowns() {
   if (!view) return;
+  const en = view?.locale === "en";
   document.querySelectorAll("[data-reset-at]").forEach((el) => {
     const resetAt = el.dataset.resetAt;
     if (!resetAt) return;
     const next = resetText(resetAt, el.dataset.resetSuffix);
+    if (el.textContent !== next) {
+      el.textContent = next;
+    }
+  });
+  document.querySelectorAll("[data-fetched-at]").forEach((el) => {
+    const fetchedAt = el.dataset.fetchedAt;
+    if (!fetchedAt) return;
+    const next = formatRelativeUpdated(fetchedAt, en);
     if (el.textContent !== next) {
       el.textContent = next;
     }
@@ -193,8 +202,24 @@ function formatRelativeUpdated(isoString, en) {
 function buildSourceMetric(bar, isRelay, en) {
   const metric = element("span", "source-metric");
   const reading = element("span", "source-metric-reading");
-  const value = element("strong", "source-metric-value", bar.value);
-  if (bar.warning) value.dataset.warning = "true";
+  const value = element("strong", "source-metric-value");
+  if (
+    bar.total &&
+    bar.primaryValue &&
+    bar.primaryValue !== "--" &&
+    bar.value === `${bar.primaryValue} / ${bar.total}`
+  ) {
+    value.append(
+      document.createTextNode(bar.primaryValue),
+      element("span", "source-metric-total", ` / ${bar.total}`),
+    );
+  } else {
+    value.textContent = bar.value;
+  }
+  if (bar.warning) {
+    metric.dataset.warning = "true";
+    value.dataset.warning = "true";
+  }
   const label = isRelay && bar.percent !== null
     ? `${bar.label} ${bar.percent}%`
     : bar.label;
@@ -205,12 +230,12 @@ function buildSourceMetric(bar, isRelay, en) {
   if (bar.subtext) footer.append(element("span", "", bar.subtext));
   if (bar.resetAt) {
     const suffix = en ? " until reset" : " 后重置";
-    const reset = element("span", "", resetText(bar.resetAt, suffix));
+    const reset = element("span", "source-metric-reset", resetText(bar.resetAt, suffix));
     reset.dataset.resetAt = bar.resetAt;
     reset.dataset.resetSuffix = suffix;
     footer.append(reset);
   } else if (bar.percent === 100) {
-    footer.append(element("span", "", en ? "Full" : "已满额"));
+    footer.append(element("span", "source-metric-reset", en ? "Full" : "已满额"));
   }
   if (footer.childElementCount) metric.append(footer);
   return metric;
@@ -228,8 +253,13 @@ function buildSourceRow(source, en) {
   identity.append(element("span", "source-name", source.label));
   if (source.plan) identity.append(element("span", "source-plan", source.plan));
   header.append(identity);
-  const status = source.status || (source.active ? formatRelativeUpdated(source.fetchedAt, en) : "");
-  if (status) header.append(element("span", "source-status", status));
+  const relativeStatus = !source.status && source.active && source.fetchedAt;
+  const status = source.status || (relativeStatus ? formatRelativeUpdated(source.fetchedAt, en) : "");
+  if (status) {
+    const statusEl = element("span", "source-status", status);
+    if (relativeStatus) statusEl.dataset.fetchedAt = source.fetchedAt;
+    header.append(statusEl);
+  }
   row.append(header);
 
   const hasData = source.bars.some((bar) => bar.percent !== null || bar.value !== "--");
@@ -301,6 +331,30 @@ function quitIcon() {
   ]);
 }
 
+function eyeIcon() {
+  return createSvgIcon(
+    [
+      { tag: "path", attrs: { d: "M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" } },
+      { tag: "circle", attrs: { cx: "12", cy: "12", r: "3" } },
+    ],
+    "0 0 24 24",
+    "1.9",
+  );
+}
+
+function eyeOffIcon() {
+  return createSvgIcon(
+    [
+      { tag: "path", attrs: { d: "M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a16.8 16.8 0 0 1-3.1 4" } },
+      { tag: "path", attrs: { d: "M6.7 6.7C4 8.6 2 12 2 12s3.6 7 10 7a10.4 10.4 0 0 0 5.3-1.4" } },
+      { tag: "path", attrs: { d: "M10.6 10.6a2 2 0 0 0 2.8 2.8" } },
+      { tag: "path", attrs: { d: "m3 3 18 18" } },
+    ],
+    "0 0 24 24",
+    "1.9",
+  );
+}
+
 function renderPopup({ resetScroll = false } = {}) {
   popup.dataset.kind = popupKind || "";
   const en = view?.locale === "en";
@@ -329,6 +383,11 @@ function renderPopup({ resetScroll = false } = {}) {
     body.append(error);
   }
 
+  const hideAccount = Boolean(view?.hideAccount);
+  const privacyLabel = hideAccount
+    ? (en ? "Show accounts" : "显示账号")
+    : (en ? "Hide accounts" : "隐藏账号");
+
   const actions = document.createElement("div");
   actions.className = "popup-actions";
   if (isMacOS) {
@@ -348,7 +407,17 @@ function renderPopup({ resetScroll = false } = {}) {
     refreshBtn.title = refreshLabel;
     refreshBtn.dataset.popupFocus = "action:refresh";
     refreshBtn.append(refreshIcon(), element("span", "", refreshLabel));
-    leftGroup.append(settingsBtn, refreshBtn);
+    const privacyBtn = button("", () => action("togglePrivacy"));
+    privacyBtn.className = "mac-footer-btn mac-privacy-btn";
+    privacyBtn.setAttribute("aria-label", privacyLabel);
+    privacyBtn.setAttribute("aria-pressed", String(hideAccount));
+    privacyBtn.title = privacyLabel;
+    privacyBtn.dataset.popupFocus = "action:togglePrivacy";
+    privacyBtn.append(
+      hideAccount ? eyeOffIcon() : eyeIcon(),
+      element("span", "", hideAccount ? (en ? "Show" : "显示") : (en ? "Hide" : "隐藏")),
+    );
+    leftGroup.append(settingsBtn, refreshBtn, privacyBtn);
 
     const quitBtn = document.createElement("button");
     quitBtn.type = "button";
@@ -362,6 +431,11 @@ function renderPopup({ resetScroll = false } = {}) {
 
     actions.append(leftGroup, quitBtn);
   } else {
+    const privacyBtn = button(privacyLabel, () => action("togglePrivacy"));
+    privacyBtn.className = "action-btn";
+    privacyBtn.dataset.popupFocus = "action:togglePrivacy";
+    privacyBtn.setAttribute("aria-pressed", String(hideAccount));
+    actions.append(privacyBtn);
     const actionItems = [
       [en ? "Settings" : "设置", "settings"],
       [en ? "Exit taskbar mode" : "退出任务栏模式", "disable"],
@@ -501,6 +575,41 @@ async function startPopupWindow() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       void enqueuePopup(() => closePopup()).catch(showError);
+      return;
+    }
+    if (!popupKind || popup.hidden) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const rows = Array.from(popupContent.querySelectorAll(".source-row"));
+      if (!rows.length) return;
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const currentIndex = rows.indexOf(document.activeElement);
+      let nextIndex;
+      if (currentIndex >= 0) {
+        nextIndex = (currentIndex + delta + rows.length) % rows.length;
+      } else {
+        const activeIndex = rows.findIndex((row) => row.getAttribute("aria-pressed") === "true");
+        nextIndex = activeIndex >= 0
+          ? (rows.length > 1 ? (activeIndex + delta + rows.length) % rows.length : 0)
+          : (delta > 0 ? 0 : rows.length - 1);
+      }
+      const nextRow = rows[nextIndex];
+      nextRow.focus();
+      nextRow.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (
+      (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+      document.activeElement?.classList.contains("switcher-pill")
+    ) {
+      const pills = Array.from(popupContent.querySelectorAll(".switcher-pill"));
+      if (pills.length < 2) return;
+      event.preventDefault();
+      const index = pills.indexOf(document.activeElement);
+      const delta = event.key === "ArrowRight" ? 1 : -1;
+      const nextPill = pills[(index + delta + pills.length) % pills.length];
+      nextPill.focus();
+      nextPill.click();
     }
   });
   await getCurrentWindow().onFocusChanged(({ payload: focused }) => {

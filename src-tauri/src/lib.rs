@@ -1,4 +1,5 @@
 mod app_state;
+mod autostart;
 mod commands;
 #[cfg(windows)]
 mod desktop_glass;
@@ -23,9 +24,10 @@ mod taskbar;
 mod taskbar;
 
 use commands::{
-    add_antigravity_account, get_quota, get_quota_for_target, get_settings,
+    add_antigravity_account, get_launch_at_login, get_quota, get_quota_for_target, get_settings,
     list_antigravity_accounts, quit_app, remove_antigravity_account, restart_app, save_settings,
-    set_menubar_title, show_main_window, test_sub2api_connection, update_antigravity_account,
+    set_launch_at_login, set_menubar_title, show_main_window, test_sub2api_connection,
+    update_antigravity_account,
 };
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
@@ -202,6 +204,8 @@ pub fn run() {
             show_main_window,
             quit_app,
             restart_app,
+            set_launch_at_login,
+            get_launch_at_login,
             set_menubar_title,
             test_sub2api_connection,
             desktop_glass::desktop_glass_frame,

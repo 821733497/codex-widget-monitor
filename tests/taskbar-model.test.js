@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTaskbarView, formatMenubarTitle } from "../src/app/taskbar-model.js";
+import { buildTaskbarView, formatMenubarTitle, maskAccountText } from "../src/app/taskbar-model.js";
 
 describe("buildTaskbarView", () => {
   it("maps official windows into taskbar metrics", () => {
@@ -149,11 +149,54 @@ describe("buildTaskbarView", () => {
     const cycle = sourceFor({ limit: 125, remaining: 119.08, todayCost: 0 }, { remainingPercent: 95 });
     expect(cycle.category).toBe("site:relay");
     expect(cycle.categoryLabel).toBe("Relay");
-    expect(cycle.bars[0]).toMatchObject({ percent: 95, value: "$119.08" });
-    expect(cycle.compact).toMatchObject({ headroomPercent: 95, rightText: "$119.08" });
+    expect(cycle.bars[0]).toMatchObject({
+      percent: 95,
+      value: "$119.08 / $125.00",
+      primaryValue: "$119.08",
+      total: "$125.00",
+    });
+    expect(cycle.compact).toMatchObject({ headroomPercent: 95, rightText: "$119.08 / $125.00" });
     const wallet = sourceFor({ isUnrestricted: true, balance: 12.5, todayCost: 1.25 });
-    expect(wallet.bars[0]).toMatchObject({ percent: null, value: "$12.50" });
+    expect(wallet.bars[0]).toMatchObject({ percent: null, value: "$12.50", total: "" });
     expect(wallet.compact).toMatchObject({ headroomPercent: null, rightText: "$12.50" });
+  });
+
+  it("masks emails and short account names when hideAccount is enabled", () => {
+    expect(maskAccountText("demo-user1@example.com")).toBe("de***1@e***e.com");
+    expect(maskAccountText("second-user7@example.net")).toBe("se***7@e***e.net");
+    expect(maskAccountText("ab@ex.com")).toBe("a***@e***.com");
+    expect(maskAccountText("SY")).toBe("S*");
+    expect(maskAccountText("ZJS")).toBe("Z*S");
+    expect(maskAccountText("公司自用")).toBe("公***用");
+    expect(maskAccountText("demo-user1")).toBe("de***1");
+  });
+
+  it("hides non-official account identifiers in popup and menubar while keeping site groups visible", () => {
+    const agTarget = { type: "antigravity", accountId: "p1" };
+    const relayTarget = { type: "siteKey", siteId: "s1", keyId: "k1" };
+    const officialTarget = { type: "official" };
+    const view = buildTaskbarView({
+      settings: { activeTarget: agTarget, hideAccount: true },
+      sourceQuotas: {
+        "antigravity:p1": { quota: { primary: { remainingPercent: 72 } } },
+        "s1:k1": { quota: { credits: { limit: 100, remaining: 66.59, todayCost: 0.17 }, secondary: { remainingPercent: 67 } } },
+        official: { quota: { planType: "plus", primary: { remainingPercent: 100 } } },
+      },
+    }, [
+      { target: agTarget, label: "demo-user1", email: "demo-user1@example.com", active: true },
+      { target: relayTarget, label: "SY", group: "FCodex" },
+      { target: officialTarget, label: "官方 Codex CLI" },
+    ]);
+
+    expect(view.hideAccount).toBe(true);
+    expect(view.account).toBe("de***1");
+    expect(formatMenubarTitle(view)).toBe("de***1 · 5h 72%");
+    expect(view.sources.find((item) => item.kind === "siteKey")).toMatchObject({
+      categoryLabel: "FCodex",
+      label: "S*",
+    });
+    expect(view.sources.find((item) => item.kind === "antigravity").label).toBe("de***1@e***e.com");
+    expect(view.sources.find((item) => item.kind === "official").label).toBe("官方 Codex CLI");
   });
 
   it("includes glassOpacity from settings or defaults to 50", () => {

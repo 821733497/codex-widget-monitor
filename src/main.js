@@ -401,6 +401,10 @@ function applyGlassOpacity(opacity) {
 
 function renderSettings() {
   document.querySelector("#enabled").checked = state.settings.taskbarEnabled;
+  const launchToggle = document.querySelector("#launchAtLogin");
+  if (launchToggle) {
+    launchToggle.checked = Boolean(state.settings.launchAtLogin);
+  }
   document.querySelector("#autoUpdate").checked = state.settings.autoUpdateEnabled;
   const opacity =
     typeof state.settings.glassOpacity === "number"
@@ -630,6 +634,12 @@ async function handleTaskbarAction(event) {
     if (!cached?.loading && (!cached?.quota || cached.error)) void refresh(item.target);
   }
   if (action === "refresh") await getCurrentQuota();
+  if (action === "togglePrivacy") {
+    state.settings.hideAccount = !state.settings.hideAccount;
+    await publishTaskbar();
+    await persistSettings();
+    return;
+  }
   if (action === "preloadSources") {
     const activeEntry =
       state.sourceQuotas[targetKey(state.settings.activeTarget)];
@@ -660,6 +670,15 @@ async function start() {
   }
   state.settings = await invoke("get_settings");
   state.sourceQuotas = loadQuotaCache();
+  let launchStatus = null;
+  try {
+    launchStatus = await invoke("get_launch_at_login");
+    if (launchStatus) {
+      state.settings.launchAtLogin = Boolean(launchStatus.enabled);
+    }
+  } catch {
+    // 非原生或受限环境下保持已持久化设置。
+  }
   let accountLoadError = "";
   try {
     state.antigravityAccounts = await invoke("list_antigravity_accounts");
@@ -670,6 +689,10 @@ async function start() {
     state.settings.activeTarget = { type: "official" };
   }
   renderSettings();
+  const launchToggle = document.querySelector("#launchAtLogin");
+  if (launchToggle && launchStatus && !launchStatus.supported) {
+    launchToggle.disabled = true;
+  }
   document.querySelector("#antigravityAccounts").replaceChildren(
     ...state.antigravityAccounts.map(buildAntigravityAccountRow),
   );
@@ -705,6 +728,31 @@ async function start() {
       "change",
       () => void saveSettings().catch((error) => showMessage(String(error))),
     );
+  document
+    .querySelector("#launchAtLogin")
+    ?.addEventListener("change", async (event) => {
+      const toggle = event.target;
+      const next = Boolean(toggle.checked);
+      const prev = Boolean(state.settings.launchAtLogin);
+      toggle.disabled = true;
+      try {
+        const result = await invoke("set_launch_at_login", { enabled: next });
+        state.settings.launchAtLogin = Boolean(result.enabled);
+        toggle.checked = Boolean(result.enabled);
+        showMessage(
+          result.requiresApproval
+            ? "已开启开机自启动，请在「系统设置 → 通用 → 登录项」中允许 CodexWidget"
+            : result.enabled
+              ? "已开启开机自启动"
+              : "已关闭开机自启动",
+        );
+      } catch (error) {
+        toggle.checked = prev;
+        showMessage(String(error?.message || error));
+      } finally {
+        toggle.disabled = false;
+      }
+    });
   document.querySelector("#autoUpdate")?.addEventListener("change", () => {
     void saveSettings().catch((error) => showMessage(String(error)));
   });

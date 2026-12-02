@@ -65,6 +65,10 @@ pub struct AppSettings {
     pub glass_opacity: u32,
     #[serde(default = "default_auto_update_enabled")]
     pub auto_update_enabled: bool,
+    #[serde(default)]
+    pub launch_at_login: bool,
+    #[serde(default)]
+    pub hide_account: bool,
 }
 
 impl Default for AppSettings {
@@ -77,6 +81,8 @@ impl Default for AppSettings {
             active_target: ActiveTarget::Official,
             glass_opacity: 50,
             auto_update_enabled: true,
+            launch_at_login: false,
+            hide_account: false,
         }
     }
 }
@@ -194,5 +200,21 @@ mod tests {
                 .unwrap()
                 .taskbar_enabled
         );
+    }
+
+    #[test]
+    fn 默认关闭开机自启与账号隐藏且保留开启状态() {
+        let defaults = AppSettings::default();
+        assert!(!defaults.launch_at_login);
+        assert!(!defaults.hide_account);
+
+        let empty: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(!empty.launch_at_login);
+        assert!(!empty.hide_account);
+
+        let enabled: AppSettings =
+            serde_json::from_str(r#"{"launchAtLogin":true,"hideAccount":true}"#).unwrap();
+        assert!(enabled.launch_at_login);
+        assert!(enabled.hide_account);
     }
 }

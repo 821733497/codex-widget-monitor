@@ -231,3 +231,20 @@ pub(crate) fn set_menubar_title(app: AppHandle, title: String) -> Result<(), Str
     let _ = (app, title);
     Ok(())
 }
+
+#[tauri::command]
+pub(crate) fn get_launch_at_login() -> Result<crate::autostart::LaunchAtLoginStatus, String> {
+    Ok(crate::autostart::get_status())
+}
+
+#[tauri::command]
+pub(crate) fn set_launch_at_login(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<crate::autostart::LaunchAtLoginStatus, String> {
+    let status = crate::autostart::set_enabled(enabled)?;
+    let mut settings = SettingsService::load(&app).unwrap_or_default();
+    settings.launch_at_login = status.enabled;
+    SettingsService::save(&app, settings).map_err(|error| error.to_string())?;
+    Ok(status)
+}
